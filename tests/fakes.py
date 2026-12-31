@@ -9,6 +9,12 @@ class FakeBook:
     def tabs(self):
         return {t: {} for t in self.data}
 
+    def has_tab(self, tab):
+        return tab in self.data
+
+    def first_tab(self):
+        return next(iter(self.data))
+
     def read(self, tab):
         return [list(r) for r in self.data[tab]]
 
@@ -85,5 +91,5 @@ def install(set_attr, sap_data, customers=None, system=None):
     set_attr(sheets, "system_sheet", lambda: sysbook)
     set_attr(settings, "error", "")
     set_attr(settings, "env", {"SAP_SL_URL": "https://sap", "ADMIN_USERNAME": "admin", "ADMIN_PASSWORD": "admin-pass"})
-    store._cache.update(at=0, users=None)
+    store.clear_cache()
     return fake, book, sysbook

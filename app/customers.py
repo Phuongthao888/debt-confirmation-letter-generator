@@ -194,11 +194,10 @@ def plan(table: Table, records: dict, cutoff: date, prior: date | None, now: str
 
 
 def _tab(book) -> str:
-    tabs = book.tabs()
     want = settings.get("GOOGLE_SHEET_TAB")
-    if want and want not in tabs:
+    if want and not book.has_tab(want):
         raise sheets.SheetError(f'Google Sheet không có tab "{want}"')
-    return want or next(iter(tabs))
+    return want or book.first_tab()
 
 
 def load() -> list[dict]:

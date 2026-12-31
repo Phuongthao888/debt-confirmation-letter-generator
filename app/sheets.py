@@ -1,6 +1,7 @@
 """Google Sheets REST API bằng Service Account."""
 from __future__ import annotations
 
+import threading
 from urllib.parse import quote
 
 import requests
@@ -33,6 +34,7 @@ class Spreadsheet:
         creds = Credentials.from_service_account_info(settings.account,
                                                       scopes=["https://www.googleapis.com/auth/spreadsheets"])
         self.http = AuthorizedSession(creds)
+        self._tabs: dict[str, dict] = {}
 
     def _call(self, method: str, path: str, **kw) -> dict:
         try:
@@ -51,7 +53,15 @@ class Spreadsheet:
 
     def tabs(self) -> dict[str, dict]:
         data = self._call("GET", "", params={"fields": "sheets.properties"})
-        return {s["properties"]["title"]: s["properties"] for s in data["sheets"]}
+        self._tabs = {s["properties"]["title"]: s["properties"] for s in data["sheets"]}
+        return self._tabs
+
+    def has_tab(self, tab: str) -> bool:
+        """Dùng danh sách tab đã biết; chỉ hỏi lại Google khi chưa thấy tab."""
+        return tab in self._tabs or tab in self.tabs()
+
+    def first_tab(self) -> str:
+        return next(iter(self._tabs or self.tabs()))
 
     def read(self, tab: str) -> list[list]:
         name = quote("'" + tab.replace("'", "''") + "'", safe="")
@@ -87,14 +97,32 @@ class Spreadsheet:
                    params={"valueInputOption": "RAW", "insertDataOption": "INSERT_ROWS"}, json={"values": rows})
 
     def ensure_tab(self, tab: str, header: list[str]) -> None:
-        if tab not in self.tabs():
+        if not self.has_tab(tab):
             self._call("POST", ":batchUpdate", json={"requests": [{"addSheet": {"properties": {"title": tab}}}]})
             self.write(tab, {(0, i): h for i, h in enumerate(header)})
 
 
+_open: dict[str, Spreadsheet] = {}
+_open_lock = threading.Lock()
+
+
+def _get(env_key: str) -> Spreadsheet:
+    """Dùng lại kết nối: mở mới mỗi lần phải xin token và đọc thông tin file, mất khoảng 2 giây."""
+    with _open_lock:
+        if env_key not in _open:
+            _open[env_key] = Spreadsheet(env_key)
+        return _open[env_key]
+
+
+def reset() -> None:
+    """Gọi khi đổi cấu hình."""
+    with _open_lock:
+        _open.clear()
+
+
 def customer_sheet() -> Spreadsheet:
-    return Spreadsheet("GOOGLE_SHEET_ID")
+    return _get("GOOGLE_SHEET_ID")
 
 
 def system_sheet() -> Spreadsheet:
-    return Spreadsheet("GOOGLE_SYSTEM_SHEET_ID")
+    return _get("GOOGLE_SYSTEM_SHEET_ID")

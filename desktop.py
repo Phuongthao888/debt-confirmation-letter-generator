@@ -39,7 +39,19 @@ def start_server():
     app.secret_key = config.session_key()
     server = make_server("127.0.0.1", 0, app, threaded=True)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    if config.settings.ready:
+        threading.Thread(target=_warm_up, daemon=True).start()
     return f"http://127.0.0.1:{server.server_port}/"
+
+
+def _warm_up() -> None:
+    """Kết nối Google trong lúc người dùng gõ mật khẩu, để đăng nhập xong là có danh sách ngay."""
+    from app import sheets, store
+    try:
+        store.users()
+        sheets.customer_sheet().tabs()
+    except Exception as exc:  # màn hình đăng nhập sẽ báo lỗi cụ thể
+        logging.getLogger("debtletter").warning("Chưa kết nối được Google Sheets: %s", exc)
 
 
 def self_test() -> None:
