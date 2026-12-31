@@ -1,0 +1,21 @@
+# Bí mật: repo này công khai, không bao giờ commit các file dưới đây
+.env
+.env.*
+!.env.example
+*.zip
+*service_account*.json
+*service-account*.json
+credentials.json
+config.dat
+
+.data/
+venv/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+build/
+dist/
+build_version.txt
+~$*
+graphify-out/
