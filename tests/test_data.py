@@ -1,0 +1,140 @@
+import io
+from datetime import date
+
+import pytest
+import pyzipper
+
+from app import config, customers, sap, sheets, store
+from tests.fakes import bp, install, line
+
+D = date(2026, 12, 31)
+
+
+def sample():
+    return {
+        "IMV": ([bp("A", "Khách A"), bp("B", "Khách B"), bp("C", "Khách C", "USD"), bp("OLD", "Đã khoá", Valid="tNO")],
+                [line("A", 100), line("B", 500, 200), line("C", 9000, 0, "USD", 10.5), line("C", 77, 0)]),
+        "GHA": ([bp("A", "Khách A")], [line("A", 1000)]),
+        "VHA": ([bp("D", "Khách D", "##")], [line("D", 50), line("D", 1, 0, "EUR", 3), line("D", 1, 0, "JPY", 8)]),
+    }
+
+
+def test_balances_by_currency():
+    rows = [line("x", 100, 30), line("x", 2500, 0, "USD", 1.25, 0.25)]
+    assert sap.balances("VND", rows) == {"VND": 2570}
+    assert sap.balances("USD", rows) == {"USD": 1.0}
+    assert sap.balances("##", rows) == {"VND": 70, "USD": 1.0}
+    assert sap.balances("VND", [line("x", 5, 5)]) == {}
+
+
+def test_sync_into_empty_sheet(monkeypatch):
+    fake, _, _ = install(monkeypatch.setattr, sample())
+    result = customers.sync(D, date(2025, 12, 31))
+    assert [a["code"] for a in result["added"]] == ["A", "B", "C", "D"]  # khách đã khoá, hết nợ: bỏ qua
+    got = {c["code"]: c for c in customers.load()}
+    assert (got["A"]["company"], got["A"]["VND"]) == ("GHA", 1000)  # có ở cả IMV và GHA -> GHA, số dư của GHA
+    assert got["A"]["note"] == "Còn số dư ở IMV"
+    assert (got["B"]["company"], got["B"]["VND"]) == ("IMV", 300)
+    assert (got["C"]["USD"], got["C"]["VND"]) == (10.5, 0)
+    assert (got["D"]["company"], got["D"]["VND"], got["D"]["EUR"]) == ("VHA", 50, 3)
+    assert got["D"]["note"] == "Có số dư JPY"
+    assert got["A"]["balance_date"] == "2026-12-31" and got["A"]["prior_date"] == "2025-12-31"
+    params = [c[3]["json"]["ParamList"] for c in fake.calls if "/List" in c[2] and c[1] == "POST" and c[0] == "GHA"]
+    assert params == ["asOf='20261231'", "asOf='20251231'"]
+    again = customers.sync(D, date(2025, 12, 31))
+    assert not again["added"] and not again["changed"]
+
+
+def test_sync_keeps_accountant_data(monkeypatch):
+    sheet = [["DANH SÁCH KHÁCH HÀNG"], ["STT", "MÃ KH", "Tên KH", "Địa chỉ", "Phân loại", "Kế toán ghi"],
+             [1, "a", "Khách A (đã sửa)", "", "IMV", "giữ nguyên"], [2, "ZZZ", "Khách tay", "x", "", ""]]
+    _, book, _ = install(monkeypatch.setattr, sample(), {"KH": sheet})
+    customers.sync(D, None)
+    rows = book.data["KH"]
+    assert rows[1][:6] == ["STT", "MÃ KH", "Tên KH", "Địa chỉ", "Phân loại", "Kế toán ghi"]
+    assert rows[2][:6] == [1, "a", "Khách A (đã sửa)", "Số 1 đường A", "GHA", "giữ nguyên"]
+    assert rows[3][:6] == [2, "ZZZ", "Khách tay", "x", "", ""]
+    assert rows[4][1] == "B"
+    assert "Tên trên SAP: Khách A" in {c["code"]: c for c in customers.load()}["a"]["note"]
+
+
+def test_one_company_down_writes_nothing(monkeypatch):
+    fake, book, _ = install(monkeypatch.setattr, sample())
+    fake.down.add("GHA")
+    with pytest.raises(sap.SAPError):
+        customers.sync(D, None)
+    assert book.data["KH"] == []
+
+
+def test_sheet_without_code_column():
+    with pytest.raises(sheets.SheetError):
+        customers.Table([["Tên", "Tuổi"], ["a", 1]])
+
+
+def test_update_only_editable(monkeypatch):
+    install(monkeypatch.setattr, sample())
+    customers.sync(D, None)
+    customers.update("B", {"name_en": "Customer B", "company": "GHA", "VND": 0})
+    b = {c["code"]: c for c in customers.load()}["B"]
+    assert (b["name_en"], b["company"], b["VND"]) == ("Customer B", "IMV", 300)
+
+
+def test_column_letter():
+    assert [sheets.column_letter(i) for i in (0, 25, 26, 701, 702)] == ["A", "Z", "AA", "ZZ", "AAA"]
+
+
+def test_users(monkeypatch):
+    install(monkeypatch.setattr, sample())
+    assert store.authenticate("admin", "sai") is None
+    assert store.authenticate("admin", "admin-pass")["must_change"] == "1"
+    store.change_password("admin", "admin-pass", "mat-khau-moi")
+    assert store.authenticate("Admin", "mat-khau-moi")["must_change"] == "0"
+    with pytest.raises(ValueError):  # admin cuối cùng
+        store.save_user({"username": "admin", "role": "viewer"}, "admin")
+    store.save_user({"username": "ketoan", "role": "accountant", "password": "12345678", "new": True}, "admin")
+    assert store.authenticate("ketoan", "12345678")
+    with pytest.raises(ValueError):
+        store.save_user({"username": "KeToan", "role": "viewer", "password": "12345678", "new": True}, "admin")
+    store.save_user({"username": "ketoan", "role": "accountant", "active": False}, "admin")
+    assert store.authenticate("ketoan", "12345678") is None
+
+
+def test_numbers(monkeypatch):
+    install(monkeypatch.setattr, sample())
+    def item(code, company):
+        return {"code": code, "company": company, "name": code, "langs": ["vi"], "VND": 1, "USD": 0, "EUR": 0}
+    first = store.reserve_numbers([item("A", "GHA"), item("B", "IMV"), item("E", "IMV")], D, "u")
+    assert first == {"A": "001/2026/TXN", "B": "001/2026/TXN", "E": "002/2026/TXN"}
+    assert store.reserve_numbers([item("E", "IMV"), item("F", "IMV")], D, "u") == {"E": "002/2026/TXN", "F": "003/2026/TXN"}
+    assert store.reserve_numbers([item("E", "IMV")], date(2027, 6, 30), "u") == {"E": "001/2027/TXN"}
+
+
+ENV = "# c\nSAP_SL_URL=https://x\nSAP_USER='u'\nSAP_PASSWORD=p#1=\nGOOGLE_SHEET_ID=https://docs.google.com/spreadsheets/d/abc_1/edit\nGOOGLE_SYSTEM_SHEET_ID=sys\n"
+KEY = '{"type": "service_account", "private_key": "k", "client_email": "e"}'
+
+
+def make_zip(files, password=None):
+    buf = io.BytesIO()
+    with pyzipper.AESZipFile(buf, "w", encryption=pyzipper.WZ_AES if password else None) as z:
+        if password:
+            z.setpassword(password)
+        for name, text in files.items():
+            z.writestr(name, text)
+    return buf.getvalue()
+
+
+def test_import_zip(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEBTLETTER_DATA_DIR", str(tmp_path))
+    raw = make_zip({"cfg/.env": ENV, "cfg/key.json": KEY}, b"bi-mat")
+    for bad in ("", "sai"):
+        with pytest.raises(config.ConfigError):
+            config.import_zip(raw, bad)
+    config.import_zip(raw, "bi-mat")
+    assert config.settings.ready and config.settings.get("SAP_PASSWORD") == "p#1="
+    assert config.sheet_id(config.settings.get("GOOGLE_SHEET_ID")) == "abc_1"
+    assert config.settings.sap_login("GHA") == ("GHA", "u", "p#1=")
+    assert b"p#1=" not in (tmp_path / "config.dat").read_bytes()  # đã mã hoá
+    with pytest.raises(config.ConfigError):
+        config.import_zip(make_zip({".env": ENV}))
+    with pytest.raises(config.ConfigError):
+        config.import_zip(b"khong phai zip")
