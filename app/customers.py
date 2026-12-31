@@ -18,7 +18,7 @@ from app.words import CURRENCIES
 
 # trường -> (tiêu đề khi phải tạo cột, các tên khác được nhận)
 COLUMNS = {
-    "code": ("Mã khách hàng", ["Mã KH", "CardCode", "Customer code", "BP Code"]),
+    "code": ("Mã khách hàng", ["Mã", "Mã KH", "CardCode", "Customer code", "BP Code"]),
     "name": ("Tên khách hàng", ["Tên KH", "Khách hàng", "CardName", "Customer name"]),
     "name_en": ("Tên tiếng Anh", ["Tên KH tiếng Anh", "Tên khách hàng tiếng Anh", "English name"]),
     "company": ("Phân loại", ["Phân loại công ty", "Thuộc công ty"]),
@@ -143,6 +143,10 @@ def plan(table: Table, records: dict, cutoff: date, prior: date | None, now: str
     index = table.index()
     last = max([table.header, *(i for i, r in enumerate(table.rows) if any(_str(c) for c in r))])
     added, changed = [], 0
+    header = table.rows[table.header] if table.rows else []
+    stt = next((j for j, h in enumerate(header) if _key(h) == "stt"), None)  # cột STT của kế toán: đánh tiếp cho khách mới
+    used = [r[stt] for r in table.rows[table.header + 1:] if stt is not None and stt < len(r)]
+    order = max((int(v) for v in used if isinstance(v, (int, float))), default=0)
     for code, (company, p, note) in sorted(records.items()):
         row = index.get(code.upper())
         new = row is None
@@ -151,6 +155,9 @@ def plan(table: Table, records: dict, cutoff: date, prior: date | None, now: str
                 continue  # khách đã khoá trên SAP và hết nợ: không thêm vào danh sách
             last += 1
             row = last
+            order += 1
+            if stt is not None:
+                cells[(row, stt)] = order
             added.append({"code": code, "name": p.name, "company": company})
         elif _str(table.cell(row, "name")) and p.name and " ".join(_str(table.cell(row, "name")).split()) != p.name:
             note = "; ".join(x for x in (note, f"Tên trên SAP: {p.name}") if x)

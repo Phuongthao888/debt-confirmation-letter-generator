@@ -58,6 +58,17 @@ def test_sync_keeps_accountant_data(monkeypatch):
     assert "Tên trên SAP: Khách A" in {c["code"]: c for c in customers.load()}["a"]["note"]
 
 
+def test_real_sheet_layout(monkeypatch):
+    sheet = [[], ["", "DANH SÁCH THÔNG TIN KHÁCH HÀNG"],
+             ["", "STT", "MÃ", "TÊN KHÁCH HÀNG", "ĐỊA CHỈ", "NGƯỜI NHẬN", "PHÂN LOẠI"], ["", 1, "A", "Khách A", "", "", "IMV"]]
+    _, book, _ = install(monkeypatch.setattr, sample(), {"KH": sheet})
+    customers.sync(D, None)
+    rows = book.data["KH"]
+    assert rows[3][:7] == ["", 1, "A", "Khách A", "Số 1 đường A", "", "GHA"]
+    assert [r[1:4] for r in rows[4:]] == [[2, "B", "Khách B"], [3, "C", "Khách C"], [4, "D", "Khách D"]]
+    assert rows[2][7] == "Tên tiếng Anh"  # cột app thêm nằm sau cột cuối của kế toán
+
+
 def test_one_company_down_writes_nothing(monkeypatch):
     fake, book, _ = install(monkeypatch.setattr, sample())
     fake.down.add("GHA")
