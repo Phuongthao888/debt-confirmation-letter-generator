@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Thư xác nhận công nợ</title>
+<link rel="stylesheet" href="/web/style.css">
+</head>
+<body>
+<main id="gate" class="gate" hidden></main>
+<div id="shell" class="shell" hidden>
+  <aside class="sidebar">
+    <h1>Thư xác nhận<br>công nợ</h1>
+    <nav id="nav" aria-label="Menu chính"></nav>
+    <div class="me">
+      <strong id="me-name"></strong><span id="me-role"></span>
+      <div><button class="link" id="btn-password">Đổi mật khẩu</button><button class="link" id="btn-logout">Đăng xuất</button></div>
+    </div>
+  </aside>
+  <div class="content">
+    <div id="banner" class="banner" hidden></div>
+    <main id="page"></main>
+  </div>
+</div>
+<dialog id="dialog"></dialog>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/web/app.js"></script>
+</body>
+</html>
