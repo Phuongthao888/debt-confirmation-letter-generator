@@ -284,7 +284,7 @@ function updateFoot() {
   if (!$("#count")) return;
   const items = selected(), n = items.reduce((a, i) => a + i.langs.length, 0);
   $("#count").textContent = n ? `${n} thư cho ${items.length} khách` : "Chưa chọn thư nào";
-  $("#folder").textContent = `Lưu vào ${S.form.folder}`; $("#folder").title = S.form.folder;
+  $("#folder").textContent = `Lưu vào một thư mục mới trong ${S.form.folder}`; $("#folder").title = S.form.folder;
   $("#create").disabled = !n || !canWrite();
 }
 async function pickFolder() {

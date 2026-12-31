@@ -86,16 +86,18 @@ def test_sync_then_generate(ctx):
     assert res.status_code == 200, res.json
     result = wait(c)["result"]
     assert (result["created"], [s["code"] for s in result["skipped"]]) == (3, ["D"])
-    names = sorted(p.name for p in out.iterdir())
+    assert [p.name for p in out.iterdir()] == ["Thư xác nhận công nợ_31-12-2026"]
+    first = out / "Thư xác nhận công nợ_31-12-2026"
+    names = sorted(p.name for p in first.iterdir())
     assert names == ["Thư xác nhận công nợ_A - Khách A_IMV.docx", "Thư xác nhận công nợ_A - Khách A_IMV_ENG.docx",
                      "Thư xác nhận công nợ_B - Khách B_IMV_ENG.docx"]
-    assert docx.Document(out / names[0]).paragraphs[3].text == "Số: 001/2026/TXN"
-    contact = [t for t in docx.Document(out / names[0]).tables if len(t.rows) == 4][0].cell(3, 1).text
+    assert docx.Document(first / names[0]).paragraphs[3].text == "Số: 001/2026/TXN"
+    contact = [t for t in docx.Document(first / names[0]).tables if len(t.rows) == 4][0].cell(3, 1).text
     assert contact == ": 028 IMV – imv@example.com"
     # tạo lại: giữ số, không ghi đè file cũ
     c.post("/api/letters", json={**BODY, "items": items[:1], "folder": str(out)}, headers=H)
     assert wait(c)["state"] == "done"
-    again = out / "Thư xác nhận công nợ_A - Khách A_IMV (2).docx"
+    again = out / "Thư xác nhận công nợ_31-12-2026 (2)" / "Thư xác nhận công nợ_A - Khách A_IMV.docx"
     assert docx.Document(again).paragraphs[3].text == "Số: 001/2026/TXN"
     # đổi phân loại mà chưa đồng bộ lại: không được lấy số dư của IMV cho thư GHA
     assert c.put("/api/customers/A", json={"company": "GHA"}, headers=H).status_code == 200
@@ -104,7 +106,7 @@ def test_sync_then_generate(ctx):
     # ngày chốt khác với lần đồng bộ: không được tạo thư bằng số dư cũ
     c.post("/api/letters", json={**BODY, "cutoff": "2026-11-30", "items": items, "folder": str(out)}, headers=H)
     result = wait(c)["result"]
-    assert result["created"] == 0 and len(result["skipped"]) == 3
+    assert result["created"] == 0 and len(result["skipped"]) == 3 and len(list(out.iterdir())) == 2
 
 
 @pytest.mark.parametrize("change", [{"deadline": "2026-12-31"}, {"cutoff": "x"}, {"items": []}, {"folder": "abc"},

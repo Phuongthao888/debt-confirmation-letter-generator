@@ -227,12 +227,13 @@ def _problem(c: dict, cutoff: date, prior: date | None) -> str:
     return "số dư âm (khách trả trước), mẫu thư chỉ có phần phải thu" if min(values) < 0 else ""
 
 
-def _free_path(path: Path) -> Path:
-    """Không ghi đè thư đã có (kế toán có thể đã sửa tay)."""
-    n = 2
-    out = path
+def _new_folder(parent: Path, cutoff: date) -> Path:
+    """Mỗi lần tạo thư là 1 thư mục mới, nên không ghi đè thư cũ (kế toán có thể đã sửa tay)."""
+    base = parent / f"{letters.FILE_PREFIX}_{cutoff:%d-%m-%Y}"
+    out, n = base, 2
     while out.exists():
-        out, n = path.with_stem(f"{path.stem} ({n})"), n + 1
+        out, n = parent / f"{base.name} ({n})", n + 1
+    out.mkdir(parents=True)
     return out
 
 
@@ -249,6 +250,7 @@ def _generate(data: dict, folder: Path, user: str) -> dict:
     if not todo:
         return {"created": 0, "customers": 0, "skipped": skipped, "folder": str(folder)}
     job["total"] = sum(len(c["langs"]) for c in todo)
+    folder = _new_folder(folder, data["cutoff"])
     numbers = store.reserve_numbers(todo, data["cutoff"], user)
     contacts, reply = store.contacts(), data["reply"]
     created = 0
@@ -263,7 +265,7 @@ def _generate(data: dict, folder: Path, user: str) -> dict:
                 address=(en and c["address_en"]) or c["address"], attention=c["attention"],
                 amounts={x: c[x] for x in CURRENCIES}, prior_date=data["prior"],
                 prior_amounts={x: c[f"prior_{x}"] for x in CURRENCIES}, reply=c_reply))
-            doc.save(_free_path(folder / letters.output_name(c["company"], lang, c["code"], c["name"])))
+            doc.save(folder / letters.output_name(c["company"], lang, c["code"], c["name"]))
             created += 1
             job["done"] = created
     return {"created": created, "customers": len(todo), "skipped": skipped, "folder": str(folder)}
@@ -297,7 +299,6 @@ def letters_create():
     folder = Path(str(b.get("folder") or ""))
     if not folder.is_absolute():
         raise ValueError("Hãy chọn thư mục lưu")
-    folder.mkdir(parents=True, exist_ok=True)
     _start("letters", _generate, data, folder, g.user["username"])
     return jsonify(ok=True)
 
