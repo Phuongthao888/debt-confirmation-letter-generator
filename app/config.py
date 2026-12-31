@@ -17,7 +17,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 APP_ID = "DebtLetter"
-COMPANIES = ("GHA", "VHA", "IMV")  # thứ tự ưu tiên phân loại: khách có ở nhiều công ty thuộc công ty đứng trước
+COMPANIES = ("IMV", "GHA", "VHA")  # khách chưa phân loại thuộc công ty đầu tiên có khách đó (thường là IMV)
 REQUIRED = ("SAP_SL_URL", "SAP_USER", "SAP_PASSWORD", "GOOGLE_SHEET_ID", "GOOGLE_SYSTEM_SHEET_ID")
 MAX_FILE = 1024 * 1024
 

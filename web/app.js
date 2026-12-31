@@ -164,7 +164,7 @@ const syncNow = async () => {
 function filtered() {
   const { q, company, owing } = S.filter, words = plain(q).split(/\s+/).filter(Boolean);
   return (S.customers || []).filter((c) => (!company || c.company === company)
-    && (S.page !== "letters" || !owing || c.VND || c.USD || c.EUR)
+    && (S.page !== "letters" || !owing || c.VND || c.USD || c.EUR || c.note.includes("Còn số dư"))
     && words.every((w) => plain(`${c.code} ${c.name} ${c.name_en} ${c.tax_code}`).includes(w)));
 }
 const toolbar = (extra = "") => `<div class="toolbar">
@@ -207,6 +207,7 @@ function problem(c) {
   const f = S.form;
   if (!["IMV", "GHA", "VHA"].includes(c.company)) return "Chưa phân loại công ty";
   if (c.balance_date !== f.cutoff) return `Số dư ${c.balance_date ? "đang ở ngày " + viDate(c.balance_date) : "chưa có"}, cần đồng bộ`;
+  if (c.balance_company !== c.company) return `Số dư ${c.balance_company ? "đang là của " + c.balance_company : "chưa có"}, cần đồng bộ lại theo ${c.company}`;
   if (f.withPrior && c.prior_date !== f.prior) return "Số dư kỳ trước cần đồng bộ";
   const v = [c.VND, c.USD, c.EUR, ...(f.withPrior ? [c.prior_VND, c.prior_USD, c.prior_EUR] : [])];
   return Math.min(...v) < 0 ? "Số dư âm (khách trả trước), mẫu thư không áp dụng" : "";
@@ -323,7 +324,8 @@ function bindCustomerTable() {
     const c = S.customers.find((x) => x.code === b.dataset.edit);
     dialog(`<h3>${esc(c.code)}</h3><div class="grid two">${field("Tên khách hàng", "name", c.name, "required")}${field("Tên tiếng Anh", "name_en", c.name_en)}
       ${field("Địa chỉ", "address", c.address)}${field("Địa chỉ tiếng Anh", "address_en", c.address_en)}${field("Người nhận", "attention", c.attention)}${field("Điện thoại", "phone", c.phone)}
-      ${field("Email", "email", c.email, 'type="email"')}</div>${alertBox}
+      ${field("Email", "email", c.email, 'type="email"')}
+      <label class="field"><span>Phân loại</span><select name="company">${["IMV", "GHA", "VHA"].map((x) => `<option ${x === c.company ? "selected" : ""}>${x}</option>`).join("")}</select><small>Đổi phân loại thì đồng bộ lại để lấy số dư của công ty mới</small></label></div>${alertBox}
       <div class="actions"><button class="btn" type="button" data-close>Huỷ</button><button class="btn primary" type="submit">Lưu vào sheet</button></div>`,
     { onSubmit: async (f) => { await api("customers/" + encodeURIComponent(c.code), "PUT", f); $("#dialog").close(); toast("Đã lưu vào sheet"); await loadCustomers(); } });
   });

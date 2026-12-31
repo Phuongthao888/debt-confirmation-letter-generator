@@ -35,11 +35,12 @@ Số phiên bản = hai số đầu trong file `VERSION` + số lần chạy wor
 
 ## 4. Quy tắc dữ liệu
 
-- **Phân loại**: khách có ở nhiều công ty thì theo thứ tự GHA, VHA, IMV. Số dư lấy từ công ty được phân loại. Công ty khác cũng còn số dư thì app ghi chú trên dòng đó.
+- **Phân loại**: kế toán quyết định trên cột Phân loại, app không ghi đè. Khách chưa phân loại mặc định là IMV; khách không có ở IMV thì thuộc công ty có khách đó. Số dư lấy từ đúng công ty ghi trong cột này. Đổi phân loại xong phải đồng bộ lại mới tạo được thư. Công ty khác cũng còn số dư thì app ghi chú trên dòng đó.
+- **Khách mới**: chỉ thêm vào sheet khi có số dư ở ít nhất một công ty.
 - **Số dư**: tổng Nợ trừ Có của bút toán có ngày hạch toán đến hết ngày chốt, theo nguyên tệ VND / USD / EUR.
 - **Liên hệ của đơn vị gửi thư**: lấy từ Company Details trên SAP mỗi lần đồng bộ, lưu ở tab `LienHeCongTy` trong sheet của IT. SAP để trống thì IT điền tay vào tab này, app không ghi đè.
-- **Ghi vào sheet**: app tìm cột theo tiêu đề (cần có cột "Mã khách hàng" hoặc "Mã KH"), thiếu cột nào thì thêm vào cuối, không đụng cột khác. Phân loại và số dư luôn cập nhật; tên, địa chỉ, liên hệ chỉ điền khi ô trống.
-- **Một công ty SAP lỗi** thì cả lần đồng bộ dừng và không ghi gì, để không phân loại nhầm.
+- **Ghi vào sheet**: app tìm cột theo tiêu đề (cần có cột "Mã khách hàng" hoặc "Mã KH"), thiếu cột nào thì thêm vào cuối, không đụng cột khác. Số dư luôn cập nhật; phân loại, tên, địa chỉ, liên hệ chỉ điền khi ô trống.
+- **Một công ty SAP lỗi** thì cả lần đồng bộ dừng và không ghi gì, để không lẫn số dư cũ và mới.
 - **Không tạo thư** khi số dư âm, hoặc số dư chưa đồng bộ đúng ngày chốt đang chọn.
 - **Số thư** chạy riêng theo công ty và năm chốt. Tạo lại cho cùng khách, cùng ngày chốt thì giữ số cũ. Hai máy bấm tạo thư đúng cùng lúc có thể bị trùng số.
 - **Mẫu Word**: 6 file `.docx` ở thư mục gốc. Sửa câu chữ được, nhưng giữ nguyên tên file, các dòng tiêu đề và bảng; push lên là vào bản mới. Test sẽ báo nếu mẫu bị lệch cấu trúc.

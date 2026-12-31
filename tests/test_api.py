@@ -87,16 +87,20 @@ def test_sync_then_generate(ctx):
     result = wait(c)["result"]
     assert (result["created"], [s["code"] for s in result["skipped"]]) == (3, ["D"])
     names = sorted(p.name for p in out.iterdir())
-    assert names == ["Thư xác nhận công nợ_A - Khách A_GHA.docx", "Thư xác nhận công nợ_A - Khách A_GHA_ENG.docx",
+    assert names == ["Thư xác nhận công nợ_A - Khách A_IMV.docx", "Thư xác nhận công nợ_A - Khách A_IMV_ENG.docx",
                      "Thư xác nhận công nợ_B - Khách B_IMV_ENG.docx"]
     assert docx.Document(out / names[0]).paragraphs[3].text == "Số: 001/2026/TXN"
     contact = [t for t in docx.Document(out / names[0]).tables if len(t.rows) == 4][0].cell(3, 1).text
-    assert contact == ": 028 GHA – gha@example.com"
+    assert contact == ": 028 IMV – imv@example.com"
     # tạo lại: giữ số, không ghi đè file cũ
     c.post("/api/letters", json={**BODY, "items": items[:1], "folder": str(out)}, headers=H)
     assert wait(c)["state"] == "done"
-    again = out / "Thư xác nhận công nợ_A - Khách A_GHA (2).docx"
+    again = out / "Thư xác nhận công nợ_A - Khách A_IMV (2).docx"
     assert docx.Document(again).paragraphs[3].text == "Số: 001/2026/TXN"
+    # đổi phân loại mà chưa đồng bộ lại: không được lấy số dư của IMV cho thư GHA
+    assert c.put("/api/customers/A", json={"company": "GHA"}, headers=H).status_code == 200
+    c.post("/api/letters", json={**BODY, "items": items[:1], "folder": str(out)}, headers=H)
+    assert "theo GHA" in wait(c)["result"]["skipped"][0]["reason"]
     # ngày chốt khác với lần đồng bộ: không được tạo thư bằng số dư cũ
     c.post("/api/letters", json={**BODY, "cutoff": "2026-11-30", "items": items, "folder": str(out)}, headers=H)
     result = wait(c)["result"]

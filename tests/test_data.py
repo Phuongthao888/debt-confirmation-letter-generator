@@ -32,8 +32,8 @@ def test_sync_into_empty_sheet(monkeypatch):
     result = customers.sync(D, date(2025, 12, 31))
     assert [a["code"] for a in result["added"]] == ["A", "B", "C", "D"]  # khách đã khoá, hết nợ: bỏ qua
     got = {c["code"]: c for c in customers.load()}
-    assert (got["A"]["company"], got["A"]["VND"]) == ("GHA", 1000)  # có ở cả IMV và GHA -> GHA, số dư của GHA
-    assert got["A"]["note"] == "Còn số dư ở IMV"
+    assert (got["A"]["company"], got["A"]["VND"]) == ("IMV", 100)  # có ở cả IMV và GHA -> mặc định IMV
+    assert got["A"]["note"] == "Còn số dư ở GHA"
     assert (got["B"]["company"], got["B"]["VND"]) == ("IMV", 300)
     assert (got["C"]["USD"], got["C"]["VND"]) == (10.5, 0)
     assert (got["D"]["company"], got["D"]["VND"], got["D"]["EUR"]) == ("VHA", 50, 3)
@@ -52,7 +52,7 @@ def test_sync_keeps_accountant_data(monkeypatch):
     customers.sync(D, None)
     rows = book.data["KH"]
     assert rows[1][:6] == ["STT", "MÃ KH", "Tên KH", "Địa chỉ", "Phân loại", "Kế toán ghi"]
-    assert rows[2][:6] == [1, "a", "Khách A (đã sửa)", "Số 1 đường A", "GHA", "giữ nguyên"]
+    assert rows[2][:6] == [1, "a", "Khách A (đã sửa)", "Số 1 đường A", "IMV", "giữ nguyên"]
     assert rows[3][:6] == [2, "ZZZ", "Khách tay", "x", "", ""]
     assert rows[4][1] == "B"
     assert "Tên trên SAP: Khách A" in {c["code"]: c for c in customers.load()}["a"]["note"]
@@ -64,7 +64,7 @@ def test_real_sheet_layout(monkeypatch):
     _, book, _ = install(monkeypatch.setattr, sample(), {"KH": sheet})
     customers.sync(D, None)
     rows = book.data["KH"]
-    assert rows[3][:7] == ["", 1, "A", "Khách A", "Số 1 đường A", "", "GHA"]
+    assert rows[3][:7] == ["", 1, "A", "Khách A", "Số 1 đường A", "", "IMV"]
     assert [r[1:4] for r in rows[4:]] == [[2, "B", "Khách B"], [3, "C", "Khách C"], [4, "D", "Khách D"]]
     assert rows[2][7] == "Tên tiếng Anh"  # cột app thêm nằm sau cột cuối của kế toán
 
@@ -77,9 +77,32 @@ def test_one_company_down_writes_nothing(monkeypatch):
     assert book.data["KH"] == []
 
 
+def test_accountant_decides_company(monkeypatch):
+    sheet = [["Mã", "Tên khách hàng", "Phân loại"], ["A", "Khách A", "GHA"], ["B", "Khách B", "VH"]]
+    _, book, _ = install(monkeypatch.setattr, sample(), {"KH": sheet})
+    customers.sync(D, None)
+    got = {c["code"]: c for c in customers.load()}
+    assert (got["A"]["company"], got["A"]["VND"], got["A"]["note"]) == ("GHA", 1000, "Còn số dư ở IMV")
+    # B không có trên SAP VHA: giữ phân loại, không lấy số dư của IMV, không tạo được thư
+    assert (got["B"]["company"], got["B"]["VND"], got["B"]["balance_company"]) == ("VHA", 0, "")
+    assert "Không có khách này trên SAP VHA" in got["B"]["note"]
+    customers.update("A", {"company": "IMV"})
+    a = {c["code"]: c for c in customers.load()}["A"]
+    assert (a["company"], a["balance_company"]) == ("IMV", "GHA")  # chờ đồng bộ lại
+    with pytest.raises(ValueError):
+        customers.update("A", {"company": "XYZ"})
+
+
+def test_new_customer_needs_balance(monkeypatch):
+    install(monkeypatch.setattr, {"IMV": ([bp("N", "Không nợ"), bp("G", "Nợ GHA")], []), "GHA": ([bp("G", "Nợ GHA")], [line("G", 7)]),
+                                  "VHA": ([], [])})
+    customers.sync(D, None)
+    assert [(c["code"], c["company"], c["note"]) for c in customers.load()] == [("G", "IMV", "Còn số dư ở GHA")]
+
+
 def test_priority_and_contacts(monkeypatch):
     both = ([bp("X", "Khách X")], [line("X", 5)])
-    install(monkeypatch.setattr, {"IMV": both, "VHA": both, "GHA": ([], [])})
+    install(monkeypatch.setattr, {"IMV": ([], []), "VHA": both, "GHA": ([], [])})
     store.save_contacts({"VHA": {"phone": "nhập tay", "email": ""}})
     customers.sync(D, None)
     assert customers.load()[0]["company"] == "VHA"
@@ -96,7 +119,7 @@ def test_sheet_without_code_column():
 def test_update_only_editable(monkeypatch):
     install(monkeypatch.setattr, sample())
     customers.sync(D, None)
-    customers.update("B", {"name_en": "Customer B", "company": "GHA", "VND": 0})
+    customers.update("B", {"name_en": "Customer B", "VND": 0})
     b = {c["code"]: c for c in customers.load()}["B"]
     assert (b["name_en"], b["company"], b["VND"]) == ("Customer B", "IMV", 300)
 

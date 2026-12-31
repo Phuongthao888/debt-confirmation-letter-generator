@@ -1,7 +1,7 @@
 """Danh sách khách hàng trên Google Sheet của kế toán và đồng bộ từ SAP.
 
 Nguyên tắc ghi: tìm cột theo tên tiêu đề, thiếu cột nào thì thêm vào cuối; không đụng tới cột khác của kế toán. Khách mới
-thêm xuống cuối. Khách đã có: phân loại và số dư luôn cập nhật; tên, địa chỉ, liên hệ chỉ điền khi ô đang trống.
+thêm xuống cuối. Khách đã có: số dư luôn cập nhật; phân loại, tên, địa chỉ, liên hệ chỉ điền khi ô đang trống.
 """
 from __future__ import annotations
 
@@ -31,6 +31,7 @@ COLUMNS = {
     "VND": ("Số dư VND", ["Công nợ VND"]),
     "USD": ("Số dư USD", ["Công nợ USD"]),
     "EUR": ("Số dư EUR", ["Công nợ EUR"]),
+    "balance_company": ("Số dư của công ty", []),
     "balance_date": ("Ngày chốt số dư", ["Ngày chốt"]),
     "prior_VND": ("Kỳ trước VND", []),
     "prior_USD": ("Kỳ trước USD", []),
@@ -39,7 +40,7 @@ COLUMNS = {
     "note": ("Ghi chú đồng bộ", []),
     "synced_at": ("Đồng bộ lúc", []),
 }
-EDITABLE = ("name", "name_en", "address", "address_en", "attention", "phone", "email")
+EDITABLE = ("company", "name", "name_en", "address", "address_en", "attention", "phone", "email")
 FILL_IF_BLANK = ("name", "name_en", "tax_code", "address", "attention", "phone", "email")
 NUMBERS = tuple(CURRENCIES) + tuple(f"prior_{c}" for c in CURRENCIES)
 
@@ -116,24 +117,34 @@ class Table:
         out = []
         for i in self.index().values():
             c = {n: (_num if n in NUMBERS else _str)(self.cell(i, n)) for n in COLUMNS}
-            c["company"] = {"VH": "VHA"}.get(c["company"].upper(), c["company"].upper())
+            c["company"] = company_code(c["company"])
             out.append(c)
         return out
 
 
-def classify(by_company: dict[str, dict[str, Partner]]) -> dict[str, tuple[str, Partner, str]]:
-    """mã -> (công ty, dữ liệu của công ty đó, ghi chú). Khách có ở nhiều công ty thuộc công ty ưu tiên trước."""
+def company_code(value) -> str:
+    code = _str(value).upper()
+    return {"VH": "VHA"}.get(code, code)
+
+
+def classify(by_company: dict[str, dict[str, Partner]], chosen: dict[str, str]) -> dict[str, dict]:
+    """Công ty gửi thư của từng khách. chosen = phân loại đang có trên sheet (kế toán quyết định, luôn được giữ); chưa có
+    thì mặc định IMV, khách không có ở IMV thì lấy công ty có khách đó. Số dư luôn là của đúng công ty được chọn."""
+    data = {c: {code.upper(): p for code, p in partners.items()} for c, partners in by_company.items()}
     out = {}
-    for company in COMPANIES:
-        for code, partner in by_company[company].items():
-            if code in out:
-                continue
-            others = [o for o in COMPANIES if o != company and code in by_company[o] and by_company[o][code].balance]
-            notes = [f"Còn số dư ở {', '.join(others)}"] if others else []
-            extra = sorted(set(partner.balance) - set(CURRENCIES))
-            if extra:
-                notes.append(f"Có số dư {', '.join(extra)}")
-            out[code] = (company, partner, "; ".join(notes))
+    for code in dict.fromkeys(code for c in COMPANIES for code in data[c]):
+        default = next(c for c in COMPANIES if code in data[c])
+        company = chosen.get(code) or default
+        partner = data.get(company, {}).get(code)
+        others = [c for c in COMPANIES if c != company and code in data[c] and data[c][code].balance]
+        notes = [f"Còn số dư ở {', '.join(others)}"] if others else []
+        if not partner:
+            notes.insert(0, f"Không có khách này trên SAP {company}")
+        extra = sorted(set(partner.balance) - set(CURRENCIES)) if partner else []
+        if extra:
+            notes.append(f"Có số dư {', '.join(extra)}")
+        out[code] = {"company": company, "partner": partner or data[default][code], "found": bool(partner), "note": "; ".join(notes),
+                     "owing": bool(others or (partner and partner.balance))}
     return out
 
 
@@ -147,12 +158,13 @@ def plan(table: Table, records: dict, cutoff: date, prior: date | None, now: str
     stt = next((j for j, h in enumerate(header) if _key(h) == "stt"), None)  # cột STT của kế toán: đánh tiếp cho khách mới
     used = [r[stt] for r in table.rows[table.header + 1:] if stt is not None and stt < len(r)]
     order = max((int(v) for v in used if isinstance(v, (int, float))), default=0)
-    for code, (company, p, note) in sorted(records.items()):
-        row = index.get(code.upper())
+    for key, r in sorted(records.items()):
+        company, p, note, code = r["company"], r["partner"], r["note"], r["partner"].code
+        row = index.get(key)
         new = row is None
         if new:
-            if not p.active and not p.balance:
-                continue  # khách đã khoá trên SAP và hết nợ: không thêm vào danh sách
+            if not r["owing"]:
+                continue  # khách mới chỉ thêm khi có số dư ở ít nhất một công ty
             last += 1
             row = last
             order += 1
@@ -161,11 +173,14 @@ def plan(table: Table, records: dict, cutoff: date, prior: date | None, now: str
             added.append({"code": code, "name": p.name, "company": company})
         elif _str(table.cell(row, "name")) and p.name and " ".join(_str(table.cell(row, "name")).split()) != p.name:
             note = "; ".join(x for x in (note, f"Tên trên SAP: {p.name}") if x)
-        values = {"code": code, "company": company, "note": note, "balance_date": cutoff.isoformat()}
-        values.update({c: p.balance.get(c, 0) for c in CURRENCIES})
+        values = {"code": code, "note": note, "balance_company": company if r["found"] else "",
+                  "balance_date": cutoff.isoformat()}
+        if new or not _str(table.cell(row, "company")):
+            values["company"] = company
+        values.update({c: p.balance.get(c, 0) if r["found"] else 0 for c in CURRENCIES})
         if prior:
             values["prior_date"] = prior.isoformat()
-            values.update({f"prior_{c}": p.prior.get(c, 0) for c in CURRENCIES})
+            values.update({f"prior_{c}": p.prior.get(c, 0) if r["found"] else 0 for c in CURRENCIES})
         values.update({n: getattr(p, n) for n in FILL_IF_BLANK if new or not _str(table.cell(row, n))})
         if not new:
             values.pop("code")
@@ -197,8 +212,7 @@ def _load_company(company: str, cutoff: date, prior: date | None):
 
 
 def sync(cutoff: date, prior: date | None) -> dict:
-    """Đọc cả 3 công ty rồi mới ghi. Một công ty lỗi thì dừng, không ghi gì: thiếu GHA sẽ làm khách GHA bị phân loại nhầm
-    sang IMV."""
+    """Đọc cả 3 công ty rồi mới ghi. Một công ty lỗi thì dừng, không ghi gì, để sheet không lẫn số dư cũ và mới."""
     with lock:
         with ThreadPoolExecutor(len(COMPANIES)) as pool:
             jobs = {c: pool.submit(_load_company, c, cutoff, prior) for c in COMPANIES}
@@ -207,7 +221,8 @@ def sync(cutoff: date, prior: date | None) -> dict:
         book = sheets.customer_sheet()
         tab = _tab(book)
         table = Table(book.read(tab))  # đọc sheet sau SAP để khoảng hở giữa đọc và ghi ngắn nhất
-        cells, result = plan(table, classify(by_company), cutoff, prior, f"{datetime.now():%Y-%m-%d %H:%M}")
+        chosen = {code: company_code(table.cell(row, "company")) for code, row in table.index().items()}
+        cells, result = plan(table, classify(by_company, chosen), cutoff, prior, f"{datetime.now():%Y-%m-%d %H:%M}")
         book.write(tab, cells)
         store.save_contacts({c: contact for c, (_, contact) in loaded.items() if contact})
     result["companies"] = {c: len(p) for c, p in by_company.items()}
@@ -218,6 +233,8 @@ def update(code: str, changes: dict) -> None:
     changes = {k: " ".join(str(v or "").split()) for k, v in changes.items() if k in EDITABLE}
     if "name" in changes and not changes["name"]:
         raise ValueError("Tên khách hàng không được để trống")
+    if "company" in changes and changes["company"] not in COMPANIES:
+        raise ValueError("Phân loại phải là IMV, GHA hoặc VHA")
     with lock:
         book = sheets.customer_sheet()
         tab = _tab(book)

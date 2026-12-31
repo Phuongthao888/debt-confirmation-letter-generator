@@ -219,6 +219,8 @@ def _problem(c: dict, cutoff: date, prior: date | None) -> str:
         return "chưa phân loại IMV / GHA / VHA"
     if c["balance_date"] != cutoff.isoformat():
         return f"số dư chưa đồng bộ cho ngày {cutoff:%d/%m/%Y}"
+    if c["balance_company"] != c["company"]:
+        return f"số dư chưa đồng bộ theo {c['company']}"
     if prior and c["prior_date"] != prior.isoformat():
         return f"số dư kỳ trước chưa đồng bộ cho ngày {prior:%d/%m/%Y}"
     values = [c[x] for x in CURRENCIES] + ([c[f"prior_{x}"] for x in CURRENCIES] if prior else [])
