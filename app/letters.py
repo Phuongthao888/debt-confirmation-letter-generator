@@ -17,6 +17,7 @@ import docx
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
+from docx.oxml.ns import qn
 from docx.shared import Pt
 from docx.table import Table
 from docx.text.paragraph import Paragraph
@@ -198,6 +199,27 @@ def _fill_balances(table: Table, letter: Letter) -> None:
         fill(prior, letter.prior_amounts, letter.prior_date)
 
 
+def _autofit_window(doc, table: Table) -> None:
+    """AutoFit to Window: bảng rộng đúng bằng vùng chữ, giữ tỉ lệ các cột. Mẫu tiếng Việt để bảng rộng 115%, tràn 2 lề."""
+    section = doc.sections[0]
+    width = (section.page_width - section.left_margin - section.right_margin) // 635  # EMU -> 1/20 pt
+    props = table._tbl.tblPr
+    for tag in ("w:tblInd", "w:jc"):
+        for el in props.findall(qn(tag)):
+            props.remove(el)
+    size = props.find(qn("w:tblW"))
+    size.set(qn("w:type"), "pct")
+    size.set(qn("w:w"), "5000")
+    cols = table._tbl.tblGrid.gridCol_lst
+    old = [int(c.w) for c in cols]
+    new = [round(w * width / sum(old)) for w in old]
+    for col, w in zip(cols, new):
+        col.w = w * 635
+    for row in table.rows:
+        for cell, w in zip(row.cells, new):
+            cell.width = w * 635
+
+
 def _keep_confirmation_together(doc, confirm_start: str) -> None:
     """Giữ nguyên khổ giấy, lề, font của mẫu. Thư dài hơn 1 trang thì phần khách ký xác nhận sang trang 2 nguyên khối,
     không bị cắt đôi."""
@@ -251,5 +273,6 @@ def build(letter: Letter, folder: Path | None = None):
     for i, value in enumerate((letter.name, letter.address, letter.attention)):
         _append(to.cell(i, 1).paragraphs[0], value)
     _fill_balances(balances, letter)
+    _autofit_window(doc, balances)
     _keep_confirmation_together(doc, "Phần xác nhận của Công ty" if letter.lang == "vi" else "CONFIRMATION BY THE COMPANY")
     return doc

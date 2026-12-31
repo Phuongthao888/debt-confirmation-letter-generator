@@ -75,6 +75,9 @@ def test_layout_is_untouched(company, lang):
         out = []
         for el in doc.element.body.iter(f"{w}sectPr", f"{w}tblPr", f"{w}tblGrid", f"{w}rPr", f"{w}ind", f"{w}tcW", f"{w}trHeight"):
             inside = el.getparent()
+            table = next(iter(el.iterancestors(f"{w}tbl")), None)
+            if table is not None and "USD" in "".join(table.itertext()) and el.tag != f"{w}rPr":
+                continue  # bảng số dư được chỉnh vừa vùng chữ, xem test_balance_table_fits_page
             if el.tag == f"{w}rPr" and inside.tag != f"{w}r":
                 continue
             cell = next(iter(el.iterancestors(f"{w}tc")), None)
@@ -84,6 +87,20 @@ def test_layout_is_untouched(company, lang):
         return out
     template = docx.Document(str(letters.template_path(company, lang)))
     assert shape(make(company, lang)) == shape(template)
+
+
+@pytest.mark.parametrize("company", ["IMV", "GHA", "VHA"])
+@pytest.mark.parametrize("lang", ["vi", "en"])
+@pytest.mark.parametrize("prior", [None, date(2026, 12, 31)])
+def test_balance_table_fits_page(company, lang, prior):
+    doc = make(company, lang, prior_date=prior)
+    table = next(t for t in doc.tables if len(t.columns) == 4)
+    s = doc.sections[0]
+    text_width = s.page_width - s.left_margin - s.right_margin
+    assert abs(sum(c.width for c in table.columns) - text_width) < 5000
+    for row in table.rows:
+        assert abs(sum(c.width for c in row.cells) - text_width) < 5000
+    assert b"tblInd" not in etree.tostring(table._tbl.tblPr)
 
 
 def test_reply_address_override():
