@@ -60,6 +60,20 @@ def test_guards(ctx):
     assert acc.post("/api/version/update", json={"channel": "beta"}, headers=H).status_code == 403
 
 
+def test_role_permissions(ctx):
+    admin = client("admin", "admin-pass-2")
+    assert admin.post("/api/roles", json={"name": "Chỉ đồng bộ", "permissions": ["sync"]}, headers=H).status_code == 200
+    role = admin.get("/api/users").json["roles"][-1]["id"]
+    store.save_user({"username": "ketoan", "role": role}, "admin")
+    c = client("ketoan")
+    assert c.post("/api/letters", json={}, headers=H).status_code == 403
+    assert c.put("/api/customers/A", json={}, headers=H).status_code == 403
+    assert c.post("/api/customers/sync", json={"cutoff": "2026-12-31"}, headers=H).status_code == 200
+    assert wait(c)["state"] == "done"
+    assert c.post("/api/roles", json={"name": "Hack", "permissions": []}, headers=H).status_code == 403
+    assert c.delete(f"/api/roles/{role}", headers=H).status_code == 403
+
+
 def test_must_change_and_deactivate(ctx):
     store.save_user({"username": "moi", "role": "accountant", "password": "tam-thoi-1", "new": True}, "admin")
     c = client("moi", "tam-thoi-1")

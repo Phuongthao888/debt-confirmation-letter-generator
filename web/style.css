@@ -102,3 +102,7 @@ dialog ul { margin: 8px 0 0; padding-left: 20px; max-height: 220px; overflow: au
 .toast.on { opacity: 1; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 .grow { flex: 1; }
+.stack { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+td select { height: 36px !important; width: auto !important; min-width: 150px; }
+td .btn { white-space: nowrap; }
+.btn.danger { color: var(--red); margin-right: auto; }

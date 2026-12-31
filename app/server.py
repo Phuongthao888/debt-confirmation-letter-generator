@@ -9,13 +9,14 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from functools import wraps
 from pathlib import Path
 
 from flask import Flask, g, jsonify, request, send_from_directory, session
 
-from app import config, customers, letters, store, updater
+from app import config, customers, letters, sheets, store, updater
 from app.config import settings
 from app.sap import SAPError
 from app.sheets import SheetError
@@ -27,7 +28,6 @@ WEB = Path(getattr(sys, "_MEIPASS", None) or Path(__file__).resolve().parent.par
 app = Flask(__name__, static_folder=None)
 app.config.update(MAX_CONTENT_LENGTH=5 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Strict", SESSION_COOKIE_HTTPONLY=True)
 
-WRITE_ROLES = ("admin", "accountant")
 job = {"state": "idle", "kind": "", "done": 0, "total": 0, "message": "", "result": None}
 _job_lock = threading.Lock()
 _failures: dict[str, list[float]] = {}
@@ -70,7 +70,8 @@ def _unknown_error(exc):
     return jsonify(error="App gặp lỗi. Gửi file nhật ký (app.log) cho IT."), 500
 
 
-def login(*roles, allow_must_change=False):
+def login(*roles, permission=None, allow_must_change=False):
+    """roles: chỉ các vai trò này (quản trị). permission: vai trò phải có quyền này."""
     def wrap(fn):
         @wraps(fn)
         def inner(*a, **kw):
@@ -80,7 +81,8 @@ def login(*roles, allow_must_change=False):
                 return jsonify(error="Phiên đăng nhập đã hết, hãy đăng nhập lại", login=True), 401
             if user["must_change"] == "1" and not allow_must_change:
                 return jsonify(error="Hãy đổi mật khẩu trước khi sử dụng"), 403
-            if roles and user["role"] not in roles:
+            granted = (store.role(user["role"]) or {"permissions": []})["permissions"]
+            if (roles and user["role"] not in roles) or (permission and permission not in granted):
                 return jsonify(error="Tài khoản của bạn không có quyền làm việc này"), 403
             g.user = user
             return fn(*a, **kw)
@@ -126,7 +128,8 @@ def setup():
     if not file:
         raise ValueError("Chưa chọn file cấu hình (.zip)")
     config.import_zip(file.read(), request.form.get("password", ""))
-    store._cache["users"] = None
+    store.clear_cache()
+    sheets.reset()
     session.clear()
     return jsonify(ok=True)
 
@@ -191,11 +194,13 @@ def job_status():
 @app.get("/api/customers")
 @login()
 def customer_list():
-    return jsonify(customers=customers.load(), contacts=store.contacts())
+    with ThreadPoolExecutor(1) as pool:  # hai file Google khác nhau: đọc cùng lúc
+        contacts = pool.submit(store.contacts, True)
+        return jsonify(customers=customers.load(), contacts=contacts.result())
 
 
 @app.post("/api/customers/sync")
-@login(*WRITE_ROLES)
+@login(permission="sync")
 def customer_sync():
     cutoff = _date(body().get("cutoff"), "Ngày chốt số dư")
     prior = _date(body()["prior"], "Ngày chốt kỳ trước") if body().get("prior") else None
@@ -206,7 +211,7 @@ def customer_sync():
 
 
 @app.put("/api/customers/<path:code>")
-@login(*WRITE_ROLES)
+@login(permission="customers")
 def customer_update(code):
     customers.update(code, body())
     return jsonify(ok=True)
@@ -272,7 +277,7 @@ def _generate(data: dict, folder: Path, user: str) -> dict:
 
 
 @app.post("/api/letters")
-@login(*WRITE_ROLES)
+@login(permission="letters")
 def letters_create():
     b = body()
     data = {"cutoff": _date(b.get("cutoff"), "Ngày chốt số dư"), "sent": _date(b.get("sent"), "Ngày gửi thư"),
@@ -347,13 +352,29 @@ def prefs_save():
 @app.get("/api/users")
 @login("admin")
 def user_list():
-    return jsonify(users=[store.public(u) for u in store.users(fresh=True)], roles=store.ROLES)
+    return jsonify(users=[store.public(u) for u in store.users(fresh=True)],
+                   roles=[{**r, "users": sum(u["role"] == r["id"] for u in store.users())} for r in store.roles()],
+                   permissions=store.PERMISSIONS)
 
 
 @app.post("/api/users")
 @login("admin")
 def user_save():
     store.save_user(body(), g.user["username"])
+    return jsonify(ok=True)
+
+
+@app.post("/api/roles")
+@login("admin")
+def role_save():
+    store.save_role(body())
+    return jsonify(ok=True)
+
+
+@app.delete("/api/roles/<role_id>")
+@login("admin")
+def role_delete(role_id):
+    store.delete_role(role_id)
     return jsonify(ok=True)
 
 

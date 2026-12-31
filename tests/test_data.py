@@ -194,3 +194,24 @@ def test_pack_config_roundtrip(monkeypatch, tmp_path):
     assert config.settings.get("SAP_PASSWORD") == "p#1=" and not config.settings.get("ADMIN_PASSWORD")
     config.import_zip(pack(tmp_path, True, "12345678").read_bytes(), "12345678")
     assert config.settings.get("ADMIN_PASSWORD") == "x"
+
+
+def test_roles(monkeypatch):
+    install(monkeypatch.setattr, sample())
+    store.users()
+    assert [r["id"] for r in store.roles()] == ["admin", "accountant", "viewer"]
+    store.save_role({"name": "Trợ lý", "permissions": ["letters", "bịa"]})
+    new = store.roles()[-1]
+    assert (new["name"], new["permissions"]) == ("Trợ lý", ["letters"])
+    store.save_user({"username": "troly", "role": new["id"], "password": "12345678", "new": True}, "admin")
+    assert store.public(store.find("troly"))["permissions"] == ["letters"]
+    store.save_role({"id": new["id"], "name": "Trợ lý 2", "permissions": ["sync"]})
+    assert store.public(store.find("troly"))["permissions"] == ["sync"]
+    for bad in (lambda: store.delete_role(new["id"]), lambda: store.delete_role("admin"), lambda: store.save_role({"name": "kế toán"}),
+                lambda: store.save_role({"id": "admin", "name": "x y"}),
+                lambda: store.save_user({"username": "abc", "role": "la", "password": "12345678"}, "admin")):
+        with pytest.raises(ValueError):
+            bad()
+    store.save_user({"username": "troly", "role": "viewer"}, "admin")
+    store.delete_role(new["id"])
+    assert [r["id"] for r in store.roles()] == ["admin", "accountant", "viewer"]

@@ -51,7 +51,7 @@ const field = (label, name, value = "", attrs = "", hint = "") =>
 const viDate = (iso) => (/^\d{4}-\d\d-\d\d$/.test(iso || "") ? iso.split("-").reverse().join("/") : "");
 const money = (v, cur) => (v ? new Intl.NumberFormat("vi-VN", cur === "VND" ? { maximumFractionDigits: 0 } : { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v) : "-");
 const plain = (s) => String(s).toLowerCase().replace(/đ/g, "d").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
-const canWrite = () => S.me.role !== "viewer";
+const can = (p) => S.me.permissions.includes(p);
 
 // ------------------------------------------------------------------ thiết lập lần đầu, đăng nhập
 function gate(html, onSubmit) {
@@ -216,7 +216,7 @@ const longDate = (iso) => { const [y, m, d] = (iso || "").split("-"); return d ?
 function renderLetters() {
   const f = S.form, r = f.reply;
   $("#page").innerHTML = `<div class="head"><div><h2>Tạo thư xác nhận công nợ</h2><p class="muted">Đồng bộ số dư, tick bản tiếng Việt hoặc tiếng Anh cho từng khách, rồi tạo file Word.</p></div>
-    ${canWrite() ? '<button class="btn" id="sync">Đồng bộ SAP</button>' : ""}</div>
+    ${can("sync") ? '<button class="btn" id="sync">Đồng bộ SAP</button>' : ""}</div>
   <div class="pair"><section class="card"><h3>Kỳ xác nhận và thời hạn</h3><div class="grid">
     ${field("Ngày chốt số dư", "cutoff", f.cutoff, 'type="date"', longDate(f.cutoff))}
     ${field("Ngày gửi thư", "sent", f.sent, 'type="date"', longDate(f.sent))}
@@ -285,7 +285,7 @@ function updateFoot() {
   const items = selected(), n = items.reduce((a, i) => a + i.langs.length, 0);
   $("#count").textContent = n ? `${n} thư cho ${items.length} khách` : "Chưa chọn thư nào";
   $("#folder").textContent = `Lưu vào một thư mục mới trong ${S.form.folder}`; $("#folder").title = S.form.folder;
-  $("#create").disabled = !n || !canWrite();
+  $("#create").disabled = !n || !can("letters");
 }
 async function pickFolder() {
   let path;
@@ -308,7 +308,7 @@ async function createLetters() {
 // ------------------------------------------------------------------ Khách hàng
 function renderCustomers() {
   $("#page").innerHTML = `<div class="head"><div><h2>Khách hàng</h2><p class="muted">Danh sách trên Google Sheet của kế toán. Khách mới trên SAP được thêm vào sheet khi đồng bộ.</p></div>
-    ${canWrite() ? '<button class="btn primary" id="sync">Đồng bộ SAP</button>' : ""}</div>
+    ${can("sync") ? '<button class="btn primary" id="sync">Đồng bộ SAP</button>' : ""}</div>
     <section class="card">${toolbar('<button class="btn small end" id="reload">Đọc lại sheet</button>')}<div id="table"></div></section>`;
   if ($("#sync")) $("#sync").onclick = attempt(syncNow);
   $("#reload").onclick = () => { S.customers = null; refreshTable(); loadCustomers(); };
@@ -318,7 +318,7 @@ const customerTable = (view) => `<table><thead><tr><th>Khách hàng</th><th>Phâ
   ${view.map((c) => `<tr><td>${esc(c.name)}<span class="sub">${esc(c.name_en)}</span><span class="sub">${esc(c.code)}${c.tax_code ? ", MST " + esc(c.tax_code) : ""}</span>${c.note ? `<span class="warn">${esc(c.note)}</span>` : ""}</td>
     <td>${c.company ? `<span class="tag">${esc(c.company)}</span>` : "-"}</td><td>${esc(c.address) || "-"}<span class="sub">${esc(c.address_en)}</span></td>
     <td>${esc(c.attention) || "-"}<span class="sub">${esc(c.phone)}</span><span class="sub">${esc(c.email)}</span></td><td>${viDate(c.balance_date) || "-"}</td>
-    <td>${canWrite() ? `<button class="btn small" data-edit="${esc(c.code)}">Sửa</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
+    <td>${can("customers") ? `<button class="btn small" data-edit="${esc(c.code)}">Sửa</button>` : ""}</td></tr>`).join("")}</tbody></table>`;
 function bindCustomerTable() {
   $$("[data-edit]").forEach((b) => b.onclick = () => {
     const c = S.customers.find((x) => x.code === b.dataset.edit);
@@ -333,23 +333,50 @@ function bindCustomerTable() {
 
 // ------------------------------------------------------------------ Người dùng
 async function renderUsers() {
-  $("#page").innerHTML = `<div class="head"><div><h2>Người dùng</h2><p class="muted">Kế toán: đồng bộ, sửa khách hàng, tạo thư. Chỉ xem: xem danh sách. Quản trị: thêm quyền người dùng và phiên bản.</p></div>
-    <button class="btn primary" id="add">Thêm người dùng</button></div><section class="card" id="users"><div class="empty">Đang tải</div></section>`;
+  $("#page").innerHTML = `<div class="head"><div><h2>Người dùng và vai trò</h2><p class="muted">Mỗi người dùng có một vai trò. Vai trò quyết định họ được làm gì.</p></div></div>
+    <section class="card" id="users"><div class="empty">Đang tải</div></section><section class="card" id="roles" hidden></section>`;
   let data;
   try { data = await api("users"); } catch (e) { if ($("#users")) $("#users").innerHTML = `<div class="alert error">${esc(e.message)}</div>`; return; }
   if (S.page !== "users") return;
-  $("#users").innerHTML = `<div class="table"><table><thead><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody>
-    ${data.users.map((u, i) => `<tr><td>${esc(u.username)}</td><td>${esc(u.full_name)}</td><td>${esc(u.role_label)}</td><td><span class="tag ${u.active ? "" : "off"}">${u.active ? "Hoạt động" : "Đã khoá"}</span></td>
+  const perms = Object.entries(data.permissions);
+  $("#users").innerHTML = `<div class="head"><h3>Người dùng</h3><button class="btn primary small" id="add">Thêm người dùng</button></div>
+    <div class="table"><table><thead><tr><th>Tên đăng nhập</th><th>Họ tên</th><th>Vai trò</th><th>Trạng thái</th><th></th></tr></thead><tbody>
+    ${data.users.map((u, i) => `<tr><td>${esc(u.username)}</td><td>${esc(u.full_name)}</td>
+    <td><select data-role="${i}" aria-label="Vai trò của ${esc(u.username)}">${roleOptions(u.role)}</select></td><td><span class="tag ${u.active ? "" : "off"}">${u.active ? "Hoạt động" : "Đã khoá"}</span></td>
     <td><button class="btn small" data-user="${i}">Sửa</button></td></tr>`).join("")}</tbody></table></div>`;
+  $("#roles").hidden = false;
+  $("#roles").innerHTML = `<div class="head"><h3>Vai trò và quyền</h3><button class="btn small" id="add-role">Thêm vai trò</button></div>
+    <div class="table"><table><thead><tr><th>Vai trò</th><th class="pick">Xem danh sách</th>${perms.map(([, l]) => `<th class="pick">${esc(l)}</th>`).join("")}<th class="pick">Người dùng, phiên bản</th><th class="num">Số người</th><th></th></tr></thead><tbody>
+    ${data.roles.map((r, i) => { const mark = (on) => `<td class="pick">${on ? "Có" : '<span class="muted">Không</span>'}</td>`;
+      return `<tr><td>${esc(r.name)}</td>${mark(true)}${perms.map(([k]) => mark(r.permissions.includes(k))).join("")}${mark(r.id === "admin")}<td class="num">${r.users}</td>
+      <td>${r.id === "admin" ? '<span class="muted">Cố định</span>' : `<button class="btn small" data-edit-role="${i}">Sửa</button>`}</td></tr>`; }).join("")}</tbody></table></div>`;
+  function roleOptions(id) { return data.roles.map((r) => `<option value="${esc(r.id)}" ${r.id === id ? "selected" : ""}>${esc(r.name)}</option>`).join(""); }
+  const saved = async (text) => { $("#dialog").close(); toast(text); await renderUsers(); };
   const edit = (u) => dialog(`<h3>${u ? "Sửa người dùng" : "Thêm người dùng"}</h3><div class="grid two">
     ${field("Tên đăng nhập", "username", u?.username, u ? "readonly" : 'required autocomplete="off"')}${field("Họ tên", "full_name", u?.full_name, "required")}
-    <label class="field"><span>Vai trò</span><select name="role">${Object.entries(data.roles).map(([k, v]) => `<option value="${k}" ${k === (u?.role || "accountant") ? "selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+    <label class="field"><span>Vai trò</span><select name="role">${roleOptions(u?.role || "accountant")}</select></label>
     ${field(u ? "Đặt lại mật khẩu" : "Mật khẩu tạm", "password", "", `type="password" minlength="8" autocomplete="new-password" ${u ? "" : "required"}`, u ? "Để trống nếu không đổi" : "Người dùng phải đổi khi đăng nhập lần đầu")}</div>
     <label class="check mt"><input type="checkbox" name="active" ${!u || u.active ? "checked" : ""}>Cho phép đăng nhập</label>${alertBox}
     <div class="actions"><button class="btn" type="button" data-close>Huỷ</button><button class="btn primary" type="submit">Lưu</button></div>`,
-  { onSubmit: async (f) => { await api("users", "POST", { ...f, active: f.active === "on", new: !u }); $("#dialog").close(); toast("Đã lưu người dùng"); renderUsers(); } });
+  { onSubmit: async (f) => { await api("users", "POST", { ...f, active: f.active === "on", new: !u }); await saved("Đã lưu người dùng"); } });
+  const editRole = (r) => {
+    dialog(`<h3>${r ? "Sửa vai trò" : "Thêm vai trò"}</h3>${field("Tên vai trò", "name", r?.name, "required maxlength=40")}
+      <div class="stack mt">${perms.map(([k, l]) => `<label class="check"><input type="checkbox" name="p_${k}" ${r?.permissions.includes(k) ? "checked" : ""}>${esc(l)}</label>`).join("")}</div>
+      <p class="muted mt">Vai trò nào cũng xem được danh sách khách hàng.</p>${alertBox}
+      <div class="actions">${r ? '<button class="btn danger" type="button" id="del-role">Xoá vai trò</button>' : ""}<button class="btn" type="button" data-close>Huỷ</button><button class="btn primary" type="submit">Lưu</button></div>`,
+    { onSubmit: async (f) => { await api("roles", "POST", { id: r?.id, name: f.name, permissions: perms.map(([k]) => k).filter((k) => f["p_" + k]) }); await saved("Đã lưu vai trò"); } });
+    if (r) $("#del-role").onclick = attempt(async () => { await api("roles/" + encodeURIComponent(r.id), "DELETE"); await saved("Đã xoá vai trò"); });
+  };
   $("#add").onclick = () => edit(null);
+  $("#add-role").onclick = () => editRole(null);
   $$("[data-user]").forEach((b) => b.onclick = () => edit(data.users[b.dataset.user]));
+  $$("[data-edit-role]").forEach((b) => b.onclick = () => editRole(data.roles[b.dataset.editRole]));
+  $$("[data-role]").forEach((s) => s.onchange = async () => {
+    const u = data.users[s.dataset.role];
+    s.disabled = true;
+    try { await api("users", "POST", { username: u.username, full_name: u.full_name, active: u.active, role: s.value }); await saved(`Đã đổi vai trò của ${u.username}`); }
+    catch (e) { toast(e.message); s.value = u.role; s.disabled = false; }
+  });
 }
 
 // ------------------------------------------------------------------ Phiên bản
