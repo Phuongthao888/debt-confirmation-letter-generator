@@ -17,7 +17,7 @@ import docx
 from docx.enum.table import WD_CELL_VERTICAL_ALIGNMENT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
-from docx.shared import Cm, Pt
+from docx.shared import Pt
 from docx.table import Table
 from docx.text.paragraph import Paragraph
 
@@ -189,22 +189,18 @@ def _fill_balances(table: Table, letter: Letter) -> None:
         like = next(r for r in cell.paragraphs[0].runs if r.text.strip())
         for c, currency in zip(target.cells[1:], CURRENCIES):
             value = amounts.get(currency) or 0
-            blank = not value and any(amounts.get(x) for x in CURRENCIES)
-            _amount_cell(c, "-" if blank else format_money(value, currency, letter.lang), like)
+            # Loại tiền không có số dư: để trống như mẫu. Không nợ loại nào: ghi 0 ở cột VND
+            if value or (currency == "VND" and not any(amounts.get(x) for x in CURRENCIES)):
+                _amount_cell(c, format_money(value, currency, letter.lang), like)
 
     fill(row, letter.amounts, letter.cutoff if prior is not None else None)
     if prior is not None:
         fill(prior, letter.prior_amounts, letter.prior_date)
 
 
-def _fit_page(doc, confirm_start: str) -> None:
-    """Mẫu gốc đã kín 1 trang A4: thu lề trên / dưới để thư đã điền vẫn vừa 1 trang. Nếu vẫn dài hơn (tên, số tiền
-    quá dài) thì cả phần khách ký xác nhận sang trang 2 cùng nhau, không bị cắt đôi."""
-    section = doc.sections[0]
-    section.page_width, section.page_height = Cm(21), Cm(29.7)  # mẫu tiếng Anh đang để khổ Letter
-    section.top_margin = min(section.top_margin, Cm(1.0))
-    section.bottom_margin = min(section.bottom_margin, Cm(0.8))
-    section.header_distance = section.footer_distance = Cm(0.5)
+def _keep_confirmation_together(doc, confirm_start: str) -> None:
+    """Giữ nguyên khổ giấy, lề, font của mẫu. Thư dài hơn 1 trang thì phần khách ký xác nhận sang trang 2 nguyên khối,
+    không bị cắt đôi."""
     body = doc.paragraphs
     last = body[-1]
     if not last.text.strip():  # đoạn trống cuối mẫu tiếng Việt: đủ để đẩy ra 1 trang trắng
@@ -255,5 +251,5 @@ def build(letter: Letter, folder: Path | None = None):
     for i, value in enumerate((letter.name, letter.address, letter.attention)):
         _append(to.cell(i, 1).paragraphs[0], value)
     _fill_balances(balances, letter)
-    _fit_page(doc, "Phần xác nhận của Công ty" if letter.lang == "vi" else "CONFIRMATION BY THE COMPANY")
+    _keep_confirmation_together(doc, "Phần xác nhận của Công ty" if letter.lang == "vi" else "CONFIRMATION BY THE COMPANY")
     return doc

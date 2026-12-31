@@ -1,6 +1,8 @@
 from datetime import date
 
+import docx
 import pytest
+from lxml import etree
 
 from app import letters, words
 from app.letters import Letter, Reply
@@ -62,6 +64,26 @@ def test_every_template_is_filled(company, lang, prior):
     # Không còn sót ngày / số thư in sẵn trong mẫu
     assert "001/2026" not in text and "15 tháng 01" not in text and "15 January" not in text
     assert ("2026" in text) == bool(prior)
+
+
+@pytest.mark.parametrize("company", ["IMV", "GHA", "VHA"])
+@pytest.mark.parametrize("lang", ["vi", "en"])
+def test_layout_is_untouched(company, lang):
+    """Ngoài chữ được điền, định dạng phải y hệt mẫu: khổ giấy, lề, kiểu đoạn, bảng, font từng đoạn chữ."""
+    def shape(doc):
+        w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+        out = []
+        for el in doc.element.body.iter(f"{w}sectPr", f"{w}tblPr", f"{w}tblGrid", f"{w}rPr", f"{w}ind", f"{w}tcW", f"{w}trHeight"):
+            inside = el.getparent()
+            if el.tag == f"{w}rPr" and inside.tag != f"{w}r":
+                continue
+            cell = next(iter(el.iterancestors(f"{w}tc")), None)
+            if cell is not None and any(x in "".join(cell.itertext()) for x in ("1.500.000", "1,500,000", "20,50", "20.50")) and el.tag == f"{w}rPr":
+                continue  # ô số tiền: trống trong mẫu
+            out.append(etree.tostring(el))
+        return out
+    template = docx.Document(str(letters.template_path(company, lang)))
+    assert shape(make(company, lang)) == shape(template)
 
 
 def test_reply_address_override():
