@@ -138,3 +138,14 @@ def test_import_zip(monkeypatch, tmp_path):
         config.import_zip(make_zip({".env": ENV}))
     with pytest.raises(config.ConfigError):
         config.import_zip(b"khong phai zip")
+
+
+def test_pack_config_roundtrip(monkeypatch, tmp_path):
+    from tools.pack_config import pack
+    monkeypatch.setenv("DEBTLETTER_DATA_DIR", str(tmp_path / "data"))
+    (tmp_path / ".env").write_text(ENV + "ADMIN_PASSWORD=x\n", encoding="utf-8")
+    (tmp_path / "service_account.json").write_text(KEY, encoding="utf-8")
+    config.import_zip(pack(tmp_path, False, "12345678").read_bytes(), "12345678")
+    assert config.settings.get("SAP_PASSWORD") == "p#1=" and not config.settings.get("ADMIN_PASSWORD")
+    config.import_zip(pack(tmp_path, True, "12345678").read_bytes(), "12345678")
+    assert config.settings.get("ADMIN_PASSWORD") == "x"
