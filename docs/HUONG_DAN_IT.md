@@ -37,6 +37,7 @@ Số phiên bản = hai số đầu trong file `VERSION` + số lần chạy wor
 
 - **Phân loại**: khách có ở nhiều công ty thì theo thứ tự GHA, VHA, IMV. Số dư lấy từ công ty được phân loại. Công ty khác cũng còn số dư thì app ghi chú trên dòng đó.
 - **Số dư**: tổng Nợ trừ Có của bút toán có ngày hạch toán đến hết ngày chốt, theo nguyên tệ VND / USD / EUR.
+- **Liên hệ của đơn vị gửi thư**: lấy từ Company Details trên SAP mỗi lần đồng bộ, lưu ở tab `LienHeCongTy` trong sheet của IT. SAP để trống thì IT điền tay vào tab này, app không ghi đè.
 - **Ghi vào sheet**: app tìm cột theo tiêu đề (cần có cột "Mã khách hàng" hoặc "Mã KH"), thiếu cột nào thì thêm vào cuối, không đụng cột khác. Phân loại và số dư luôn cập nhật; tên, địa chỉ, liên hệ chỉ điền khi ô trống.
 - **Một công ty SAP lỗi** thì cả lần đồng bộ dừng và không ghi gì, để không phân loại nhầm.
 - **Không tạo thư** khi số dư âm, hoặc số dư chưa đồng bộ đúng ngày chốt đang chọn.

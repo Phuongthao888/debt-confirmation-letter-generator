@@ -57,6 +57,10 @@ class FakeSAP:
         if sl.company in self.down:
             raise sap.SAPError(f"Không kết nối được SAP {sl.company}")
         partners, rows = self.data[sl.company]
+        if path == "CompanyService_GetAdminInfo":
+            if sl.company == "VHA":
+                raise sap.SAPError("không có quyền")
+            return Response({"PhoneNumber1": f"028 {sl.company}", "EMail": f"{sl.company.lower()}@example.com"})
         if path.startswith("SQLQueries('") and method == "GET" and "/List" not in path:
             return Response({}, 404)
         source = partners if path.startswith("BusinessPartners") else rows if "/List" in path else None

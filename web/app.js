@@ -125,7 +125,7 @@ function go(page) {
 }
 async function loadCustomers() {
   S.error = "";
-  try { S.customers = (await api("customers")).customers; } catch (e) { S.error = e.message; S.customers = S.customers || []; }
+  try { const d = await api("customers"); S.customers = d.customers; S.contacts = d.contacts; showContacts(); } catch (e) { S.error = e.message; S.customers = S.customers || []; }
   if (S.page === "letters" || S.page === "customers") refreshTable();
 }
 async function runJob(title, start) {
@@ -226,7 +226,7 @@ function renderLetters() {
     <label class="check"><input type="checkbox" id="own" ${r.own_address ? "checked" : ""}>Gửi về chính địa chỉ đơn vị gửi thư</label>
     <div class="grid two mt" id="addr-box" ${r.own_address ? "hidden" : ""}>${field("Địa chỉ nhận", "address", r.address)}${field("Địa chỉ nhận (bản tiếng Anh)", "address_en", r.address_en, 'placeholder="Trống: dùng địa chỉ bên trái"')}</div>
     <div class="grid two mt">${field("Người, bộ phận nhận", "attention", r.attention)}${field("Người, bộ phận nhận (bản tiếng Anh)", "attention_en", r.attention_en)}
-    ${field("Điện thoại liên hệ", "phone", r.phone)}${field("Email liên hệ", "email", r.email, 'type="email"')}</div></section></div>
+    ${field("Điện thoại liên hệ", "phone", r.phone, 'placeholder="Trống: số đơn vị"', " ")}${field("Email liên hệ", "email", r.email, 'type="email" placeholder="Trống: email đơn vị"', " ")}</div></section></div>
   <section class="card"><h3>Khách hàng cần tạo thư</h3>
     ${toolbar(`<label class="check"><input type="checkbox" id="owing" ${S.filter.owing ? "checked" : ""}>Chỉ khách còn số dư</label>
       <button class="btn small end" id="clear">Bỏ chọn tất cả</button>`)}<div id="table"></div></section>
@@ -245,7 +245,14 @@ function renderLetters() {
   if ($("#sync")) $("#sync").onclick = attempt(syncNow);
   $("#pick-folder").onclick = attempt(pickFolder);
   $("#create").onclick = attempt(createLetters);
-  bindToolbar(); refreshTable();
+  bindToolbar(); refreshTable(); showContacts();
+}
+// Cho thấy "Trống" sẽ in ra gì, và công ty nào chưa có thông tin
+function showContacts() {
+  if (S.page !== "letters" || !S.contacts) return;
+  ["phone", "email"].forEach((k) => {
+    $(`#reply [name=${k}]`).nextElementSibling.innerHTML = ["IMV", "GHA", "VHA"].map((c) => `${c}: ${esc(S.contacts[c]?.[k] || "chưa có")}`).join("<br>");
+  });
 }
 function letterTable(view, rows) {
   const ok = rows.filter((c) => !problem(c));

@@ -11,7 +11,7 @@ import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
 
-from app import sheets
+from app import sheets, store
 from app.config import COMPANIES, settings
 from app.sap import Partner, ServiceLayer
 from app.words import CURRENCIES
@@ -186,7 +186,7 @@ def load() -> list[dict]:
 
 def _load_company(company: str, cutoff: date, prior: date | None):
     with ServiceLayer(company) as sl:
-        return sl.load(cutoff, prior)
+        return sl.load(cutoff, prior), sl.contact()
 
 
 def sync(cutoff: date, prior: date | None) -> dict:
@@ -195,12 +195,14 @@ def sync(cutoff: date, prior: date | None) -> dict:
     with lock:
         with ThreadPoolExecutor(len(COMPANIES)) as pool:
             jobs = {c: pool.submit(_load_company, c, cutoff, prior) for c in COMPANIES}
-            by_company = {c: job.result() for c, job in jobs.items()}
+            loaded = {c: job.result() for c, job in jobs.items()}
+        by_company = {c: partners for c, (partners, _) in loaded.items()}
         book = sheets.customer_sheet()
         tab = _tab(book)
         table = Table(book.read(tab))  # đọc sheet sau SAP để khoảng hở giữa đọc và ghi ngắn nhất
         cells, result = plan(table, classify(by_company), cutoff, prior, f"{datetime.now():%Y-%m-%d %H:%M}")
         book.write(tab, cells)
+        store.save_contacts({c: contact for c, (_, contact) in loaded.items() if contact})
     result["companies"] = {c: len(p) for c, p in by_company.items()}
     return result
 

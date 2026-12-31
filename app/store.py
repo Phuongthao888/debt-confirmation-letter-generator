@@ -12,9 +12,10 @@ from app import sheets
 from app.config import settings
 
 ROLES = {"admin": "Quản trị (IT)", "accountant": "Kế toán", "viewer": "Chỉ xem"}
-USERS_TAB, HISTORY_TAB = "NguoiDung", "LichSuThu"
+USERS_TAB, HISTORY_TAB, CONTACTS_TAB = "NguoiDung", "LichSuThu", "LienHeCongTy"
 USER_FIELDS = ["username", "full_name", "role", "password_hash", "active", "must_change", "updated_at", "updated_by"]
 HISTORY_FIELDS = ["time", "user", "number", "company", "code", "name", "cutoff", "langs", "VND", "USD", "EUR"]
+CONTACT_FIELDS = ["company", "phone", "email"]
 CACHE_SECONDS = 60
 MIN_PASSWORD = 8
 
@@ -126,6 +127,26 @@ def _write_user(user: dict, by: str) -> None:
     else:
         book.append(USERS_TAB, [row])
     _cache["users"] = None
+
+
+# ---------------------------------------------------------------- liên hệ của đơn vị gửi thư (lấy từ SAP khi đồng bộ)
+def contacts() -> dict[str, dict]:
+    book = sheets.system_sheet()
+    book.ensure_tab(CONTACTS_TAB, CONTACT_FIELDS)
+    return {r["company"]: {"phone": r["phone"], "email": r["email"]}
+            for r in _records(book.read(CONTACTS_TAB), CONTACT_FIELDS) if r["company"]}
+
+
+def save_contacts(found: dict[str, dict]) -> None:
+    """Ô trống trên SAP không xoá giá trị đang có (IT có thể điền tay vào tab này)."""
+    old = contacts()
+    rows = list(dict.fromkeys([*old, *found]))
+    cells = {}
+    for i, company in enumerate(rows, 1):
+        now = {k: found.get(company, {}).get(k) or old.get(company, {}).get(k, "") for k in ("phone", "email")}
+        if now != old.get(company):
+            cells.update({(i, 0): company, (i, 1): now["phone"], (i, 2): now["email"]})
+    sheets.system_sheet().write(CONTACTS_TAB, cells)
 
 
 # ---------------------------------------------------------------- lịch sử thư + đánh số

@@ -1,6 +1,7 @@
 """API nội bộ (127.0.0.1) cho giao diện."""
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import os
@@ -190,7 +191,7 @@ def job_status():
 @app.get("/api/customers")
 @login()
 def customer_list():
-    return jsonify(customers=customers.load())
+    return jsonify(customers=customers.load(), contacts=store.contacts())
 
 
 @app.post("/api/customers/sync")
@@ -247,8 +248,11 @@ def _generate(data: dict, folder: Path, user: str) -> dict:
         return {"created": 0, "customers": 0, "skipped": skipped, "folder": str(folder)}
     job["total"] = sum(len(c["langs"]) for c in todo)
     numbers = store.reserve_numbers(todo, data["cutoff"], user)
+    contacts, reply = store.contacts(), data["reply"]
     created = 0
     for c in todo:
+        own = contacts.get(c["company"], {})  # để trống trên màn hình = dùng liên hệ của đơn vị gửi thư
+        c_reply = dataclasses.replace(reply, phone=reply.phone or own.get("phone", ""), email=reply.email or own.get("email", ""))
         for lang in c["langs"]:
             en = lang == "en"
             doc = letters.build(letters.Letter(
@@ -256,7 +260,7 @@ def _generate(data: dict, folder: Path, user: str) -> dict:
                 deadline=data["deadline"], name=(en and c["name_en"]) or c["name"],
                 address=(en and c["address_en"]) or c["address"], attention=c["attention"],
                 amounts={x: c[x] for x in CURRENCIES}, prior_date=data["prior"],
-                prior_amounts={x: c[f"prior_{x}"] for x in CURRENCIES}, reply=data["reply"]))
+                prior_amounts={x: c[f"prior_{x}"] for x in CURRENCIES}, reply=c_reply))
             doc.save(_free_path(folder / letters.output_name(c["company"], lang, c["code"], c["name"])))
             created += 1
             job["done"] = created

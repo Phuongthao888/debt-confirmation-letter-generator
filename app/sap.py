@@ -5,6 +5,7 @@ khứ vẫn đúng (khác với CurrentAccountBalance của SAP, chỉ là số 
 """
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
 from datetime import date
 
@@ -12,6 +13,7 @@ import requests
 
 from app.config import settings
 
+log = logging.getLogger("debtletter")
 LOCAL = "VND"
 QUERY_CODE = "IMV_DebtLetter_Balance"
 # Service Layer chỉ chạy SQL đã lưu: app tạo truy vấn chỉ đọc này trên SAP ở lần đồng bộ đầu tiên
@@ -145,6 +147,16 @@ class ServiceLayer:
         rows = self._pages("GET", "BusinessPartners", 500,
                            params={"$select": BP_FIELDS, "$filter": "CardType eq 'cCustomer'"})
         return [p for p in map(parse_partner, rows) if p.code]
+
+    def contact(self) -> dict[str, str] | None:
+        """Điện thoại, email của chính công ty (Company Details trên SAP). Không đọc được thì None: thông tin phụ, không
+        làm hỏng cả lần đồng bộ."""
+        try:
+            data = self._call("POST", "CompanyService_GetAdminInfo").json()
+        except (SAPError, ValueError) as exc:
+            log.warning("Không đọc được thông tin công ty %s: %s", self.company, exc)
+            return None
+        return {"phone": _text(data.get("PhoneNumber1")) or _text(data.get("PhoneNumber2")), "email": _text(data.get("EMail"))}
 
     def _ensure_query(self) -> None:
         res = self._call("GET", f"SQLQueries('{QUERY_CODE}')", ok=(200, 404))

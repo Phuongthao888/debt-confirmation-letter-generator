@@ -66,6 +66,17 @@ def test_one_company_down_writes_nothing(monkeypatch):
     assert book.data["KH"] == []
 
 
+def test_priority_and_contacts(monkeypatch):
+    both = ([bp("X", "Khách X")], [line("X", 5)])
+    install(monkeypatch.setattr, {"IMV": both, "VHA": both, "GHA": ([], [])})
+    store.save_contacts({"VHA": {"phone": "nhập tay", "email": ""}})
+    customers.sync(D, None)
+    assert customers.load()[0]["company"] == "VHA"
+    # VHA không đọc được hồ sơ công ty: đồng bộ vẫn chạy, giữ giá trị nhập tay
+    assert store.contacts() == {"VHA": {"phone": "nhập tay", "email": ""}, "GHA": {"phone": "028 GHA", "email": "gha@example.com"},
+                                "IMV": {"phone": "028 IMV", "email": "imv@example.com"}}
+
+
 def test_sheet_without_code_column():
     with pytest.raises(sheets.SheetError):
         customers.Table([["Tên", "Tuổi"], ["a", 1]])
