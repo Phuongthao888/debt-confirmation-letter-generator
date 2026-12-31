@@ -1,0 +1,57 @@
+# Push lên main -> test -> build bộ cài -> GitHub Pre-release = bản THỬ NGHIỆM (chỉ admin thấy trong app).
+name: Build bản thử nghiệm
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+concurrency:
+  group: release
+permissions:
+  contents: write
+env:
+  PYTHONUTF8: '1'
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Cài thư viện
+        run: pip install -r requirements.txt pyinstaller pytest
+      - name: Test
+        run: python -m pytest -q tests
+      - name: Số phiên bản
+        id: ver
+        shell: pwsh
+        run: |
+          $p = (Get-Content VERSION -Raw).Trim().Split('.')
+          "version=$($p[0]).$($p[1]).$env:GITHUB_RUN_NUMBER" >> $env:GITHUB_OUTPUT
+      - name: Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+      - name: Build
+        shell: pwsh
+        run: ./packaging/build.ps1 -Version "${{ steps.ver.outputs.version }}"
+      - name: Đưa lên GitHub Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        run: |
+          $setup = "dist/installer/ThuCongNo-Setup-$env:VERSION.exe"
+          $last = git describe --tags --abbrev=0 2>$null
+          $range = if ($last) { "$last..HEAD" } else { "HEAD" }
+          $notes = (git log $range --no-merges -n 30 --format='- %s') -join "`n"
+          if (-not $notes) { $notes = "- Build lại" }
+          @{ version = $env:VERSION; sha256 = (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower(); notes = $notes
+             published_at = (Get-Date).ToUniversalTime().ToString("s") + "Z" } | ConvertTo-Json | Set-Content release.json -Encoding utf8NoBOM
+          Set-Content notes.md $notes -Encoding utf8NoBOM
+          gh release create "v$env:VERSION" $setup release.json --prerelease --target $env:GITHUB_SHA --title "$env:VERSION (thử nghiệm)" --notes-file notes.md
+          if ($LASTEXITCODE -ne 0) { exit 1 }

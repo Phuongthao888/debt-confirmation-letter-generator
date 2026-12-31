@@ -1,0 +1,23 @@
+# Nút "Phát hành" trong app gọi workflow này: bản thử nghiệm -> bản chính thức, mọi máy thấy nút Cập nhật.
+name: Phát hành
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Phiên bản cần phát hành (VD 1.0.5)'
+        required: true
+concurrency:
+  group: promote
+permissions:
+  contents: write
+jobs:
+  promote:
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Phiên bản không hợp lệ"; exit 1; }
+          gh release edit "v$VERSION" --prerelease=false --latest --title "$VERSION"
